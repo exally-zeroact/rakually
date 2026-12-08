@@ -579,3 +579,78 @@ a:focus-visible,button:focus-visible,select:focus-visible,textarea:focus-visible
 .ask-foot{margin-top:12px;font-size:12px;color:#555555;}
 .ask-done-t{font-size:17px;font-weight:700;color:#333333;}
 .ask-done-s{margin-top:6px;font-size:13px;line-height:1.75;color:#333333;}
+
+/* ═══ ★細いスマホ（280〜340px）で 見切れを 出さない★（2026-12-08 MIKIRE-ALL・司さん「見切れはどんなサイズのスマホでも」）
+   ★字は 減らさない・入力の字は 16px のまま★＝並べ方（余白・折り返し・2列→1列）だけで 収める。
+   守り＝tests/mikire-zen.mjs（280・320・横向きで 数えて 0）。 */
+/* 長い文の ボタンは ★決めた所で 2行に 折る★（漢字の 途中で 割らない）。広い画面では 1行のまま */
+.kugiri{display:inline-block;}
+/* 💡 は 隣の ボタンの 高さに 伸ばさない（伸びると 縦長の 1字に 見える） */
+.help-i{align-self:center;flex:0 0 auto;}
+/* ロゴ・対象月・＋支給 等の 短い字は 割らない */
+.logo,.appbar-month label{white-space:nowrap;flex-shrink:0;}
+.addcustom>.btn-ghost{flex:0 0 auto;white-space:nowrap;}
+/* 入力の 1行目（名前・差引・詳細）＝名前は 削らない。入らなければ 差引と 詳細が 次の行へ */
+.ic-top{flex-wrap:wrap;row-gap:6px;}
+.icard .acc-nm{flex:0 0 auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+/* Web明細の リンクの 行＝欄が 潰れる時は コピー・QR が 次の行へ */
+.wm-link{flex-wrap:wrap;row-gap:17px !important;}/* ★折り返した 段の 間は 17px★＝押せる所 44 と 釦の 高さ 28 の 差（botan-takasa・12-08）。行の 中の style の gap:6px に 勝たせる為 !important */
+.wm-link .finput{flex:1 1 120px;min-width:120px;}
+@media (max-width:360px){
+  /* 一覧・集計・帳票・年末調整＝帯いっぱいに 4つ・字は 1行 */
+  .seg{display:flex;max-width:100%;}
+  .seg-b{flex:1 1 auto;padding-left:8px;padding-right:8px;white-space:nowrap;}
+}
+@media (max-width:360px){
+  /* 詳細 ▾ の 項目の 行＝項目名は 1行 使う・金額と × は 下の行（280px で 欄の 中が 10px に なった） */
+  .it-row{flex-wrap:wrap;}
+  .it-row>input[data-f="label"]{flex:1 1 100%!important;}
+  .it-row>input[data-f="value"]{flex:1 1 104px!important;min-width:104px;}
+  /* 2つ並びは 1列に（欄の 中が 0〜9px に なっていた＝支給日・振込の 番号・月の 選ぶ欄） */
+  .frow2{grid-template-columns:1fr;}
+}
+@media (max-width:340px){
+  .main{padding-left:12px;padding-right:12px;}
+  .appbar{padding:0 10px;gap:6px;}
+  /* 対象月は 見出しを 上・選ぶ欄を 下に（横に 並べると 280px で 3px はみ出した） */
+  .appbar-month{flex-direction:column;align-items:flex-end;gap:0;}
+  .appbar-month label{line-height:1.2;}
+  .appbar-month .ym-pick select{padding-top:4px;padding-bottom:4px;}
+  /* 賞与の 追加項目＝項目名は 1行 使う・金額と 非課税と × は 下の行 */
+  .bx-row{flex-wrap:wrap;}
+  .bx-row .bx-lbl{flex:1 1 100%;}
+  .sumtab th,.sumtab td{padding-left:4px;padding-right:4px;}
+  .ui-modal-ov{padding-left:10px;padding-right:10px;}
+  .ui-modal-card{padding-left:14px;padding-right:14px;}
+  .ui-modal-btns{flex-wrap:wrap;}
+  .ui-modal-btn{flex:1 0 auto;white-space:nowrap;}
+}
+
+/* ★2択の 決めは 縦に 並ぶ 丸（.rad-col／.rad）★（12-08 MIKIRE taiketsu S1）
+   選ぶ欄（select）は 字を 折れない＝280px で 長い 選び肢が 切れる。丸なら 字を 削らず 折り返せる。
+   押せる所は 行 全体で 高さ 44（botan-takasa の 押す所 44）。字は 今の 本文と 同じ 大きさ */
+.rad-col { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.rad { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; line-height: 1.4; }
+.rad > input[type="radio"] { flex: 0 0 auto; margin: 0; }
+.rad > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* 給与は 共通の 皮（rakunally-ui.css）を 読まない＝丸の 大きさ（押す的 20）と 字（14px）を ここで 合わせる（請求書と 同じ 見え方） */
+.frow .rad, .rad { font-size: 14px; font-weight: 400; line-height: 1.4; margin-bottom: 0; }   /* .frow label（11px 太字＝欄の 見出し用）に 負けない */
+.rad > input[type="radio"] { width: 20px; height: 20px; min-width: 20px; min-height: 20px; accent-color: #2E7D54; }
+@media (max-width:340px){
+  /* ＋支給／＋控除 の 行＝見本の 字（例：親睦会費・貸付金返済）を 削らず 入れる為、欄は 1行 使い 釦は 次の行（12-08 MIKIRE・280px で 欄の 中 130 < 字 192） */
+  .addcustom{flex-wrap:wrap;row-gap:8px;}
+  .addcustom>.finput{flex:1 1 100%;}
+}
+/* ★選ぶ欄の 字を 折り返して 見せる 札★（js selShowSync・12-08 MIKIRE）
+   広い 画面では 札は 出さない（今まで通りの 選ぶ欄）。〜340px だけ 札を 出し、選ぶ欄は 透明にして 札の 上に 重ねる
+   （押す所＝選ぶ欄 そのもの・字は 選び肢と 同じ・削らない） */
+.sel-wrap{position:relative;min-width:0;}
+.sel-wrap>.sel-show{display:none;}
+@media (max-width:340px){
+  .sel-wrap>.sel-show{display:block;font-size:16px;line-height:1.4;min-height:44px;white-space:normal;overflow-wrap:anywhere;
+    padding-right:30px;background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><path d="M1 1l5 5 5-5" stroke="%237aa08c" stroke-width="2" fill="none"/></svg>');background-repeat:no-repeat;background-position:right 12px center;}
+  /* 透明の 選ぶ欄は 中の 字の 長さで 頁を 横に 広げる（WebKit 280px で +31px・12-08 押す前の網）＝箱で 切る。枠の 線は 内側に 描く */
+  .sel-wrap{overflow:hidden;border-radius:10px;}
+  .sel-wrap>select{position:absolute;inset:0;width:100%;height:100%;opacity:0;}
+  .sel-wrap:focus-within>.sel-show{outline:2px solid #2E7D54;outline-offset:-2px;border-color:#52B788;}
+}
