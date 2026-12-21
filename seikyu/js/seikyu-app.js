@@ -56,6 +56,8 @@
        ★確認の 箱が 出ている 間だけ そちらへ 回す★（口は 増やさない）。 */
     if (id === 'edit-err' || id === 'edit-ok') {
       if (lookOpened()) id = (id === 'edit-err') ? 'lv-err' : 'lv-ok';
+      /* ★入金の かぶせが 出ている 間は そちらへ★（12-21 SLIM-BC 止3＝領収書の 止めた 訳が 隠れた 入力の 箱に 出ていた） */
+      else if (payOpened()) id = (id === 'edit-err') ? 'pay-err' : 'pay-ok';
     }
     var e = $(id); if (!e) return;
     var t = String(text == null ? '' : text);
@@ -116,6 +118,11 @@
     var ov = $('lv-ov'); if (!ov) return;
     ov.classList.remove('open');
     kamiObiAku = false;
+    lookMaeModosu();
+    try { global.document.body.style.overflow = ''; } catch (e) { /* 端末差 */ }
+  }
+  /** ★かぶせを 閉じたら 前の 1通に 戻す★（紙の 確認・入金の 2つが 使う 1本） */
+  function lookMaeModosu() {
     if (S.lookMae) {
       var lm = S.lookMae;
       S.cur = lm.cur; S.dirty = lm.dirty; S.lookMae = null;
@@ -123,7 +130,57 @@
          ★変わっていなければ 描かない★＝描き直すと 入金の 欄の 打ちかけが 消え、日付が 今日に 戻った */
       if (S.cur && S.cur === S.gamen && (S.cur.status !== lm.st || S.cur.id !== lm.id)) fillEdit();
     }
+  }
+  /* ★★入金の かぶせ★★（12-21 SLIM-BC 司さん「なんで入金とかこの画面にあるんど」）
+     ＝一覧の カードの［入金］から 開く。入れ替えは lookPaper と 同じ（S.lookMae に 前の 1通）。
+     中の 仕組み（renderPay・addReceipt・removeReceipt・領収書）は 前の 入力の 箱の まま。 */
+  function payOpen(id) {
+    var v = null;
+    for (var i = 0; i < S.invoices.length; i++) if (S.invoices[i].id === id) v = S.invoices[i];
+    if (!v) { box('list-err', 'この請求書が見つかりませんでした。「もっと」の中の「読み直す」を押してください。'); return; }
+    if (hakkoMachi(v)) { box('list-err', '発行の 返事を 待っています。少し 待ってから、もう一度 お試しください。'); return; }
+    /* ★請求書だけ★（止2＝見積に 記録した 入金は 帳簿 choubo が 外す＝繰越にも 集計にも 効かず 宙に 浮く） */
+    if (!payDekiru(v)) return;
+    var ov = $('pay-ov'); if (!ov) return;
+    /* ★いつも 一覧の 行の 写し★（止1＝入力で 開いている 1通を 使うと、しまえていない 打ちかけの 額と 一覧の 額が 混ざり「残り」が 食い違う） */
+    if (!S.lookMae) S.lookMae = { cur: S.cur, dirty: S.dirty, st: S.cur && S.cur.status, id: S.cur && S.cur.id };
+    S.cur = JSON.parse(JSON.stringify(v));
+    S.dirty = false;
+    resetPayForm();
+    renderPay();
+    setText('pay-h', '入金　' + (v.no || '（未採番）') + '　' + partnerName(v));
+    ov.classList.add('open');
+    var md = ov.querySelector('.lv-modal');
+    if (md) { try { md.scrollTop = 0; } catch (e) { /* 端末差 */ } }
+    try { global.document.body.style.overflow = 'hidden'; } catch (e) { /* 端末差 */ }
+  }
+  /** 入金を 付けられる 1通＝倉庫に 在る・請求書・発行済みか 取り消し済み（前の 入力の 箱と 同じ＋請求書だけ） */
+  function payDekiru(v) {
+    return !!(v && v.id && (v.doc_type || 'invoice') === 'invoice' && DOC.statusOf(v) !== 'draft');
+  }
+  function payOpened() { var ov = $('pay-ov'); return !!(ov && ov.classList.contains('open')); }
+  function payClose() {
+    var ov = $('pay-ov'); if (!ov || !ov.classList.contains('open')) return;
+    ov.classList.remove('open');
+    lookMaeModosu();
+    /* ★入力の 合計を 戻った 1通で 描き直す★（止3＝領収書の 紙を 作る 時の recalc が 入れ替えた 1通の 合計を 入力の 箱に 書いた） */
+    if (S.cur && S.cur === S.gamen) { try { recalc(); } catch (e) { /* 描けなくても 閉じる */ } }
     try { global.document.body.style.overflow = ''; } catch (e) { /* 端末差 */ }
+    renderList();                    /* ★一覧の 未入金／一部 残り／入金済 を 塗り直す★ */
+  }
+  /* ★一覧から 複製★＝開き方（openInvoice）と 写し方（duplicateCur）は 今の 2本の まま */
+  /* 止6＝openInvoice を 通すと、見つからない 時は 前の 1通・落ちた 1通は 打ちかけ・発行待ちは 別の 物を 写した。
+     ⇒ ★一覧の カードの 行 そのもの★を 写す。前の 1通は 先に しまう（maeWoShimau）。 */
+  function dupFromList(id) {
+    var v = null;
+    for (var i = 0; i < S.invoices.length; i++) if (S.invoices[i].id === id) v = S.invoices[i];
+    if (!v) { box('list-err', 'この請求書が見つかりませんでした。「もっと」の中の「読み直す」を押してください。'); return Promise.resolve(); }
+    if (hakkoMachi(v)) { box('list-err', '発行の 返事を 待っています。少し 待ってから、もう一度 お試しください。'); return Promise.resolve(); }
+    if (!(v.lines || []).length) { box('list-err', 'この紙には 写す中身がありません。'); return Promise.resolve(); }
+    maeWoShimau();
+    S.cur = JSON.parse(JSON.stringify(v));
+    S.dirty = false;
+    return duplicateCur();
   }
   function lookOpened() {
     var ov = $('lv-ov');
@@ -131,6 +188,9 @@
   }
 
   function goScreen(id) {
+    /* ★入力へ 入る 時に 1通が 無ければ 白紙を 作る★（12-21 SLIM-BC＝削除が 一覧だけに なり、開いている 下書きを 一覧で 消すと S.cur が 空の まま 入力へ 戻れた＝打つと 落ちた）
+       起動の 時（attach）と 同じ newInvoice＝中で もう一度 goScreen を 呼ぶ（その 時は S.cur が 在る） */
+    if (id === 'scr-edit' && !S.cur) { newInvoice(); return; }
     /* ★★入力の 画面から ★出る時だけ★ しまう★★（2026-09-10）
        下タブは 親指の すぐ下＝★打っている 最中に いちばん 当たりやすい★。
        前は ここで 何もせず 切り替えていたので ★打った明細が 黙って 消えた★。
@@ -154,6 +214,7 @@
     var hikaru = id;
     /* ★画面を 変えたら かぶせは 閉じる★（後ろだけ 変わって かぶさったまま、を 作らない） */
     lookClose();
+    payClose();
     /* ★入力に 入ったら 待たずに 紙を 描く★（外に 居た 間は 描いていない＝道1）・縮みも 合わせ直す（外で 描くと 幅 0 で 1倍に なる） */
     try { global.document.body.classList.toggle('kami-yoko', id === 'scr-edit'); } catch (e) { /* 端末差 */ }
     /* ★入力に 入る たびに「誰に」の 選びを 今の 取引先で 描き直す★（司さん 2026-12-20「設定から 取引先を 足しても、
@@ -192,7 +253,8 @@
          （一覧の 入金の 状態と 繰越の 両方に 効く＝繰越を 使わない 会社にも 効く） */
       voidPay: d.invoiceVoidPay === 'ignore' ? 'ignore' : 'count',
       template: TPL.get(d.invoiceTemplate) ? d.invoiceTemplate : TPL.DEFAULT_ID,
-      cols: (d.invoiceCols && Array.isArray(d.invoiceCols.items) && d.invoiceCols.items.length) ? d.invoiceCols : null,
+      /* ★見出し「品名・内容」は「項目」と 見せる★（KOUMOKU・倉庫は 書き換えない） */
+      cols: (d.invoiceCols && Array.isArray(d.invoiceCols.items) && d.invoiceCols.items.length) ? COLS.koumokuNi(d.invoiceCols) : null,
       /* ★紙の枠の行数（空＝既定。既定の数は紙の側が持っている）★
          0以上の整数だけ受ける。読めない字が入っていたら「決めていない」と同じ扱い。 */
       /* ★紙の書き方（会社が選べる・焼き付けない）★（指示役 2026-08-28「カスタム性」）
@@ -237,7 +299,8 @@
     //   列を足した日に、去年 出した請求書の紙まで列が増えるのは、控えと紙が食い違うのと同じ。
     //   写しに列が無い＝列を選べるようになる前に出した物 → その様式の既定（＝当時 刷った並び）で刷る。
     if (!erabiNaoshi && v.id && v.status && v.status !== 'draft') {
-      return COLS.normalizeSpec(TPL.getOrDefault(v.template_id).cols);
+      /* ★KOUMOKU★＝見出しを「項目」に 変える 前の 列（出した紙の 顔を 動かさない） */
+      return COLS.normalizeSpec(TPL.colsMaeOf(v.template_id));
     }
     /* ★★列は その紙の 様式に 合わせる★★（2026-10-23 司さん（客の実画面）
          「設定で『項目と金額だけ＋控除』を選んでいるのに 一覧から確認したら 備考が入っている」）
@@ -255,7 +318,7 @@
     var tpl = v.template_id || templateForPartner(v.partner_id);
     var own = v.data && v.data.cols;
     if (own && Array.isArray(own.items) && own.items.length
-      && colsAuMono(v.data.colsTpl, tpl)) return COLS.normalizeSpec(own);
+      && colsAuMono(v.data.colsTpl, tpl)) return COLS.koumokuNi(own);
     return colsSaki(v.partner_id, tpl);
   }
   /** ★その 相手・様式で 今 出る 列★（相手だけの列 → 会社の列 → 様式の 列）＝colsOf の 下半分と 選び直しの 固めが 使う */
@@ -264,7 +327,7 @@
     /* ★この相手だけの列★（会社の既定より 強い・無ければ 素通り＝今までどおり） */
     var pPaper = SCOPE ? SCOPE.partnerPaper(partnerById(pid)) : {};
     var pc = pPaper.cols;
-    if (pc && Array.isArray(pc.items) && pc.items.length && ptColsAu(pPaper, tpl)) return COLS.normalizeSpec(pc);
+    if (pc && Array.isArray(pc.items) && pc.items.length && ptColsAu(pPaper, tpl)) return COLS.koumokuNi(pc);
     if (s.cols && colsAuMono(s.template, tpl)) return COLS.normalizeSpec(s.cols);
     return COLS.normalizeSpec(TPL.getOrDefault(tpl).cols);
   }
@@ -282,7 +345,7 @@
   function ptColsTpls(paper) {
     var pp = paper || {};
     if (pp.colsTpl && TPL.get(pp.colsTpl)) return [pp.colsTpl];
-    var items = (pp.cols && pp.cols.items) || [];
+    var items = (pp.cols && pp.cols.items && pp.cols.items.length) ? COLS.koumokuNi(pp.cols).items : [];
     if (!items.length) return [];
     var best = 0, out = [];
     Object.keys(TPL.TEMPLATES).forEach(function (id) {
@@ -1145,6 +1208,7 @@
         ? shareTextFor(made[0].pi) + (made.length > 1 ? '（' + made.length + '通）' : '')
         : ['請求書', ymJi(billPick.ym), '全社（' + made.length + '通）'].filter(function (x) { return x; }).join(' ');
       return OUT.pdfOpen(r.bytes, name, okuriJi, function () { if (shirushi) billOkutta(made); box('bk-ok', shareMsg({ how: 'share' }, yobi)); }).then(function (o) {
+        kyouyuNoAto(o);   /* ★12-21 SLIM-A★ */
         /* ★共有を やめた 時・帯で 押し直しを 待つ 時は「渡した」印を 付けない★（帯で 送れたら onShared で 付く・taiketsu 11-06 止3） */
         if (shirushi && !(o && (o.cancelled || o.how === 'need-tap'))) billOkutta(made);
         box('bk-ok', (shareMsg(o, yobi) || akeJi(o, yobi + '（' + made.length + '通）'))
@@ -1424,8 +1488,7 @@
         + '<div class="iv-sub">' + esc(v.issue_ymd || '請求日なし')
         + (v.due_ymd ? '　期限 ' + esc(v.due_ymd) : '')
         + '　' + esc(payLabel(v))
-        /* ★出したが まだ 渡していない★（2026-09-10）＝送り漏れが 一覧で 見える */
-        + (DOC.statusOf(v) === 'issued' && !v.sent_at ? '　<b class="iv-mada">まだ渡していません</b>' : '')
+        /* ★12-21 SLIM-A 司さん「まだ渡していませんとかいるか」＝一覧に 出さない（送った 印 sent_at は 今まで通り 付ける＝見せないだけ） */
         + '</div>'
         + '<div class="iv-line">'
         + '<span class="iv-name" title="' + esc(partnerName(v)) + '">' + esc(partnerName(v)) + '</span>' + migi + '</div>'
@@ -1435,6 +1498,9 @@
         + '<div class="iv-btns">'
         + '<button class="iv-b" type="button" data-look="' + esc(v.id) + '">確認</button>'
         + '<button class="iv-b" type="button" data-open="' + esc(v.id) + '">修正</button>'
+        /* ★入金・複製も 一覧から★（12-21 SLIM-BC）＝入金は 発行した／取り消した 1通（前の 入力の 箱と 同じ 条件）・複製は 中身の 在る 1通 */
+        + (payDekiru(v) ? '<button class="iv-b" type="button" data-pay="' + esc(v.id) + '">入金</button>' : '')
+        + (v.id && (v.lines || []).length ? '<button class="iv-b" type="button" data-dup="' + esc(v.id) + '">複製</button>' : '')
         + (kesu ? '<button class="iv-b iv-b-del" type="button" data-kesu="' + esc(v.id) + '">' + kesu + '</button>' : '')
         + '</div></div>';
     }).join('');
@@ -1446,6 +1512,12 @@
     });
     Array.prototype.forEach.call(host.querySelectorAll('[data-kesu]'), function (b) {
       b.onclick = function () { kesuFromList(b.getAttribute('data-kesu')); };
+    });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-pay]'), function (b) {
+      b.onclick = function () { payOpen(b.getAttribute('data-pay')); };
+    });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-dup]'), function (b) {
+      b.onclick = function () { return dupFromList(b.getAttribute('data-dup')); };
     });
   }
 
@@ -1717,13 +1789,10 @@
   /* ★確認＝その紙を そのまま 見せる★（2026-09-08 司さん
      「押したらPDFが見えたり修正できたりでええやろ」）
      ★入力画面へ 飛ばさない★＝一覧に 居たまま 中身が 見える。
-     紙の 作り方は ★doPreview と 同じ 1本（PAPER.build）★＝2つの 紙を 作らない。 */
+     紙の 作り方は ★入力の 紙（kamiIkiru）と 同じ 1本（PAPER.build）★＝2つの 紙を 作らない。 */
   /* ★発行した 直後だけ 出す★＝下書きに 戻った時・別の1通を 開いた時は 消す */
-  function drawAfterIssue() {
-    var ai = $('after-issue'); if (!ai) return;
-    var v = S.cur;
-    ai.style.display = (v && v.id && DOC.statusOf(v) === 'issued') ? '' : 'none';
-  }
+  /* ★12-21 SLIM-A＝「出来た紙を見る」は 消した（入力の［印刷 / 送る］が 発行済みで いつも 出る）。呼ぶ 所が 残っても 何も しない */
+  function drawAfterIssue() {}
 
   /* ★★「送った」記録★★（2026-09-10 専門家の 審査で 出た）
      ★実測★ 倉庫には markSent が 在るのに ★呼んでいる人が 0人★だった。
@@ -2002,9 +2071,7 @@
     renderDeductions();
     recalc();
     lockInputs();
-    // ★入金は「発行した1通」にだけ出す（下書きには請求そのものが無い）
-    resetPayForm();
-    renderPay();
+    /* ★入金は 入力に 出さない★（12-21 SLIM-BC＝一覧の［入金］の かぶせ payOpen が 描く） */
     kamiIma();           /* ★関所A＝欄を 描き直したら 待たずに 紙も（別の 1通に 替えても すぐ 新しい 紙）★ */
   }
 
@@ -2357,7 +2424,7 @@
        ★前の作り★ if (!v.data.cols) …＝1度でも 列が 入ると 二度と 追従しなかった
          （設定の画面で 同じ穴を 実測した＝std1/elegant/koujo の3つとも 同じ7列だった）。
        ★自分で 直していた列は 消さない★＝前の様式の 既定と 同じ時だけ 差し替える。 */
-    var mae = v.data.cols ? COLS.normalizeSpec(v.data.cols) : null;
+    var mae = v.data.cols ? COLS.koumokuNi(v.data.cols) : null;
     var maeKitei = COLS.normalizeSpec(TPL.getOrDefault(maeId).cols);
     var jibunDe = !!(mae && JSON.stringify([mae.items, mae.widths, mae.aligns])
       !== JSON.stringify([maeKitei.items, maeKitei.widths, maeKitei.aligns]));
@@ -2639,7 +2706,12 @@
     /* ★番号を 付ける 前だけ★＝発行済み・取り消し済みに「発行する」は 出さない */
     var mada = DOC.statusOf(v) === 'draft';
     show($('b-issue'), mada);
+    /* ★12-21 SLIM-A★ 発行済み・取り消し済み＝［印刷 / 送る］［保存］／下書き＝［発行する］［保存］
+       （取り消し済みも 直せる＝司さん 09-09「取り消して入力画面はいると何も触れない」→ いつでも 直せる・itsudemo-naoseru ③） */
+    var stOk = DOC.statusOf(v);
+    show($('b-e-okuru'), !!v.id && (stOk === 'issued' || stOk === 'void'));
     show($('b-save'), true);
+    setText('b-save', '保存');
     show($('more-box'), true);
     if (mada) drawIssueButton();
 
@@ -2654,49 +2726,13 @@
     // ★どこから来た紙か（見積 → 請求 のつながり）を出す
     drawFromQuote();
 
-    /* 取り消す／削除は「押せる時だけ」その場に出す */
-    var host = $('danger-row');
-    if (host) {
-      var html = '';
-      /* ★複製★（司さん 2026-08-30「競合が当たり前にしてる事は こちらも当たり前に」）
-         ＝毎月 同じ相手に 似た内容を出すのが 商売の普通の形。どの1通からでも 写せる。
-         ★中身が空の紙からは 写さない★（写す物が無い＝押せる意味が無い） */
-      if (v.id && (v.lines || []).length) {
-        html += '<button class="btn-ghost" type="button" id="b-copy">この'
-          + esc(DOC.docLabel(v.doc_type || 'invoice')) + 'を複製</button>';
-      }
-      if (DOC.canVoid(v)) html += '<button class="btn-ghost" type="button" id="b-void">この請求書を取り消す</button>';
-      if (DOC.canDelete(v) && v.id) html += '<button class="bdel" type="button" id="b-delete">下書きを削除</button>';
-      host.innerHTML = html;
-      var bc = $('b-copy'); if (bc) bc.onclick = function () { return duplicateCur(); };
-      var bv = $('b-void'); if (bv) bv.onclick = function () { return voidIt(); };
-      var bd = $('b-delete'); if (bd) bd.onclick = function () { return removeDraft(); };
-      show($('out-box'), ro ? !!html : true);
-
-      /* ★畳みの見出しは「中に本当に在る物」で書く★
-         発行済みでは下書き保存が出ていないのに「下書き…」と書いてあると、
-         開くまで何が出来るのか分からない（2026-08-11 実機で発生）。
-         発行済み・取り消し済みは、ここが唯一の出来る事なので ★開いた状態で出す★。 */
-      /* ★見出しは「中に 本当に 在る物」で 書く★（この畳みの 決まり）
-         ★2026-09-08★ 司さん「中身見るやら印刷やらここにいらんやろ」で
-         下見・PDF・送る・印刷・納品書・Excel は ★一覧の「確認」へ 移した★。
-         ⇒ ここに 書いたままだと ★開いても 無い物を 見出しが 約束する★。 */
-      var can = [];
-      if (!ro) can.push('下書きのまま とっておく', '下見');
-      if (v.id && (v.lines || []).length) can.push('複製');
-      if (DOC.canVoid(v)) can.push('取り消し');
-      if (DOC.canDelete(v) && v.id) can.push('削除');
-      setText('out-sum', can.length
-        ? ((ro ? 'この' + esc(DOC.docLabel(v.doc_type || 'invoice')) + 'に 出来る事' : 'ほかに 出来る事')
-          + '（' + can.join('・') + '）')
-        : 'ほかに 出来る事');
-      $('out-box').open = ro;
-    }
+    /* ★複製・取り消す・削除は 入力に 出さない★（12-21 SLIM-BC 司さん「一覧から消せるようにしろや」＝一覧の カードに 在る） */
+    /* ★12-21 SLIM-A 司さん「他にできることとか隠す必要あるか」＝畳み（ほかに 出来る事）・中身を見る は 消した。紙は 入力の 下（広い 画面は 右）に その場で 映る */
 
     var why = '';
     /* ★ここも 種類から★（見積書なのに「この請求書は…」と 出ていた・2026-09-08 実測） */
     var lb2 = DOC.docLabel(v.doc_type || S.docType || 'invoice');
-    if (ro && v.status === 'issued') why = 'この' + lb2 + 'は発行済みです。直すには取り消してから作り直します。';
+    if (ro && v.status === 'issued') why = 'この' + lb2 + 'は発行済みです。取り消すのは「一覧」の［取り消す］からです。';
     else if (ro && v.status === 'void') why = 'この' + lb2 + 'は取り消し済みです。新しく作り直してください。';
     setText('act-why', why);
   }
@@ -2990,6 +3026,7 @@
     PDF.build(built.html, { base: '../' }).then(function (bytes) {
       var miss = PDF.lastMissing ? PDF.lastMissing() : [];
       return (open ? OUT.pdfOpen(bytes, name, shareTextFor(pi, '領収書')) : OUT.pdfSave(bytes, name, shareTextFor(pi, '領収書'))).then(function (r) {
+        kyouyuNoAto(r);   /* ★12-21 SLIM-A 共有から 戻った 直後の 名前の 窓を 止める★ */
         box('pay-ok', (open
           /* ★請求書と 同じ 知らせ（akeJi）★＝スマホは 窓を 開かず 保存（saved）に なった（2026-11-09）ので、
              保存しただけで「別の窓で 開きました」と 言わない（taiketsu 11-09 叩き直しの 止1） */
@@ -3607,7 +3644,7 @@
      ＝b-preview（中身を見る）は ★入力に 残した★（打ちながら 見る＝入力の話）。
      ★ファイルを 作る 5つ★は 一覧の「確認」の 箱に ★同じ id のまま★ 移した。
      ⇒ どちらに 在っても この門は そのまま 効く（id で 探している）。 */
-  var PAPER_BTNS = ['b-preview', 'b-pdfopen', 'b-delivery', 'b-xlsx'];   /* ★11-09 b-print・b-pdf は「印刷 / 送る」(b-pdfopen) 1つに した★ */
+  var PAPER_BTNS = ['b-e-okuru', 'b-pdfopen', 'b-delivery', 'b-xlsx'];   /* ★12-21 SLIM-A b-preview を 消し 入力の［印刷 / 送る］b-e-okuru を 足した★ */   /* ★11-09 b-print・b-pdf は「印刷 / 送る」(b-pdfopen) 1つに した★ */
   function applyPaperGate() {
     var g = paperGate();
     PAPER_BTNS.forEach(function (id) {
@@ -3615,6 +3652,12 @@
     });
     var p = $('paper-gate');
     if (p) { show(p, !g.ok); if (!g.ok) p.textContent = g.why; }
+    /* ★入力の［印刷 / 送る］は 出せない 訳を 釦の 中に★（drawToInvButton と 同じ 形・PDF 作成中は 字を 触らない＝終わりで 戻して また ここへ 来る） */
+    var eo = $('b-e-okuru');
+    if (eo && !(pdfChu || []).some(function (x) { return x.b === eo; })) {
+      eo.textContent = g.ok ? '📄 印刷 / 送る' : '📄 印刷 / 送る（' + g.why + '）';
+      eo.title = g.ok ? '' : g.why;
+    }
     return g;
   }
 
@@ -3934,7 +3977,15 @@
     askNameWith(n, ext, run);
   }
   /** 名前を先に決めてある時（領収書など）。★小窓の出し方は1か所★ */
+  /* ★共有から 戻った 直後 1秒は 名前の 窓を 開かない★（12-21 SLIM-A 司さん「送る押してLINEで送った後に名前決める画面でてきた」）
+     ＝戻った 指が 確認の 箱の Excel・納品書・領収書に 当たって 窓が 出た。戻った 時＝共有の 返事が 来た 時・窓が また 見えた 時 */
+  var kyouyuModoriAt = 0;
+  function kyouyuModotta() { kyouyuModoriAt = Date.now(); }
+  /* ★共有の 窓（navigator.share）が 閉じた 時だけ★＝やめた 時も 指は 戻る。保存・別の窓で 開く・帯で 待つ は 戻りでない（印を 付けない） */
+  function kyouyuNoAto(r) { if (r && r.how === 'share') kyouyuModotta(); }
+  var KYOUYU_MODORI_MACHI = 1000;
   function askNameWith(n, ext, run) {
+    if (kyouyuModoriAt && Date.now() - kyouyuModoriAt < KYOUYU_MODORI_MACHI) return;
     var base = n.replace(new RegExp('\\.' + ext + '$'), '');
     $('fn-input').value = base;
     setText('fn-ext', '拡張子は . ' + ext + ' が付きます');
@@ -3975,7 +4026,7 @@
      道2 止まる（paperGate・税・組めない）＝n++・machi=null・表も裏も 空・理由
      道3 組んだ 全文 ＝ machi か omote＝何もしない（待っている 入れ替えを 生かす）
      道4 裏に 書いて load か 260ms の 早い方で「machi が その番」の 時だけ id を 入れ替える（光らない）
-     道5 「中身を見る」＝待ちを 消して 今すぐ 表へ（同期）
+     道5 「中身を見る」は 12-21 SLIM-A で 消した（釦ごと 無い）
      ★edit-ok/edit-err は 触らない★（発行した・前回と 同じ 等の 知らせを 消さない＝止14-1）。 */
   var KAMI_MATSU = 220, KAMI_KAE = 260;
   var kamiOmoteHtml = '', kamiMachi = null, kamiN = 0, kamiWhy = '', kamiTokei = null, kamiNo = null, kamiObiAku = false;
@@ -4094,28 +4145,7 @@
     global.setTimeout(fitLook, KAMI_KAE);
   }
 
-  function doPreview() {
-    /* 道5＝★今すぐ 表へ★（帯で 待っている 間に 押した 時も 同じ） */
-    kamiTokeiKesu();
-    var pi = paperInput();
-    kamiTokeiKesu();                 /* paperInput の recalc が 置いた 予約も 消す（今 描くので 要らない） */
-    kamiBan(null);
-    kamiUra('');
-    if (!pi) {
-      var g = paperGate();
-      kamiTomeru(g.ok ? '中身がまだ整っていないので 紙は出せません。' : g.why);   /* ★前の 紙を 残さない★（taiketsu 8回目 任4） */
-      box('edit-err', '中身がまだ整っていないので、下見が出せません。上の赤い印を直してください。'); return;
-    }
-    var built = PAPER.build(pi);
-    var f = $('pv');
-    if (f) f.onload = kamiOnload;
-    kamiOmote(built.html);
-    kamiWhy = '';
-    kamiNuri();
-    // srcdoc は端末によって load が来ないことがあるので、時間でも1度合わせる
-    global.setTimeout(fitPreview, KAMI_KAE);
-    box('edit-ok', '下の枠が、そのまま刷られる紙です（画面に収まるよう小さくして出しています）。');
-  }
+  /* doPreview（［中身を見る］・道5）は 12-21 SLIM-A で 消した＝紙は 打てば その場で 映る（道1〜4） */
 
   /* ★★2026-09-10 ブラウザの 印刷を 使うのを やめました★★
      司さん「印刷するのに ★この左下のやつ 消えてない★／
@@ -4175,7 +4205,7 @@
   /** ★作っている 間は もう 1つ 作らない★（見本 exportInvoicePDF の btn.disabled・「PDF作成中…」と 同じ・2026-11-09 taiketsu 任1）
    *  ＝名前の 窓が 無くなり 2度押しで PDF が 2つ 出来る／iPhone は 2回目の 共有を 断られて blob を Safari で 開く 道に 戻った。
    *  押す物（印刷 / 送る・納品書・請求/集計の 印刷 / 送る）を 止め、字を「PDF作成中…」に。終われば 前の 形に 戻す */
-  var PDF_CHU_BTNS = ['b-pdfopen', 'b-delivery', 'b-bk-pdf'];
+  var PDF_CHU_BTNS = ['b-pdfopen', 'b-e-okuru', 'b-delivery', 'b-bk-pdf'];
   var pdfChu = null;
   function pdfChuHajime() {
     if (pdfChu) return false;
@@ -4204,9 +4234,10 @@
       var bad = PDF.lastBadImages ? PDF.lastBadImages() : [];
       var miss = PDF.lastMissing ? PDF.lastMissing() : [];
       /* 帯から 送れた 時＝印を 付けて 箱の 字も「渡しました」に（任a） */
-      var tabiSumi = function () { if (typeof sumi === 'function') sumi(); box(okId, shareMsg({ how: 'share' }, yobi)); };
+      var tabiSumi = function () { kyouyuModotta(); if (typeof sumi === 'function') sumi(); box(okId, shareMsg({ how: 'share' }, yobi)); };
       /* ★下書きの 見るだけは iPhone・iPad で 共有へ（url 無し）・取り消した 紙は 今まで通り 見るだけ★（2026-11-16） */
       return (how === 'view' ? (toriKeshi ? OUT.pdfView(bytes, name) : OUT.pdfDraft(bytes, name, okuriJi)) : open ? OUT.pdfOpen(bytes, name, okuriJi, tabiSumi) : OUT.pdf(bytes, name)).then(function (r) {
+        kyouyuNoAto(r);
         /* ★「送った」印は 済んだ 時だけ★（見るだけ・やめた・帯で 待つ 時は 付けない＝帯で 送れたら onShared で 付く） */
         if (how !== 'view' && typeof sumi === 'function' && !(r && (r.cancelled || r.how === 'need-tap'))) sumi();
         /* ★見るだけ（未発行）の 知らせ★＝共有ボタンから 送れ とは 言わない（blob の 窓から 送ると LINE に 開けない URL が 届く・taiketsu 11-06 止4） */
@@ -4640,7 +4671,8 @@
       box('edit-ok', (S.cur.status === 'issued' ? '直した内容を 保存しました（番号 ' + (S.cur.no || '') + ' は そのままです）。'
         : S.cur.status === 'void' ? '取り消し済みの 中身を 保存しました。'
           : '下書きを保存しました。'));
-      return loadList({ ato: true }).then(function () { fillEdit(); });
+      /* ★入金の かぶせが 出ている 間は 描かない★（止5＝入れ替えた 1通で 入力を 描き、lookMae も 消えた）。閉じた 時に payClose が 合計を 描き直す */
+      return loadList({ ato: true }).then(function () { if (!payOpened()) fillEdit(); });
     }, function (e) { okuriOwari(okuttaCur); ochita(okuttaCur, { ok: false, reason: e && e.message }); });
   }
 
@@ -4818,8 +4850,7 @@
         + (r.bumped ? '（同じ番号が先に使われていたので ' + r.bumped + ' つ進めました）' : '')
         /* ★固まるのは 番号だけ★（中身は あとからでも 直せる） */
         + ' 中身は あとからでも 直せます。');
-      /* ★次の 一手を その場に 出す★（2026-09-10）＝一覧へ 歩かせない */
-      var ai = $('after-issue'); if (ai) ai.style.display = '';
+      /* ★次の 一手★＝入力の［印刷 / 送る］（fillEdit → lockInputs が 発行済みで 出す・12-21 SLIM-A） */
       return loadList({ ato: DOC.docLabel(v.doc_type || 'invoice') + ' ' + r.no + ' の 発行は できています（一覧に 出るのは 読み込めてから です）。' }).then(function () { if (S.cur === hakko) fillEdit(); });
     }, function (e) {
       owari();
@@ -4909,12 +4940,70 @@
     });
   }
 
+  /* ═══ 型3つ＋［No.］［備考］［控除］（TPL-KIRIKAE・2026-12-21 司さん）═══
+     ★見本は 決まった 数字で 描く★（下書きに 依らない＝アカウントで 違って 見えない）。
+     ★6つに 当たる 組は 押すと 今まで通り その様式を 選ぶ★／当たらない 組は 見本だけ
+     （保存の 形は 司さんの OK の 後に 設計で 決める＝客のデータ）。 */
+  var tkKumi = null, tkMoto = null;     /* 今 見せている 組／その組を 起こした 様式 id */
+  function kumiMihonHtml(t) {
+    var ln = [
+      { name: '（見本）作業費', qty: '1', unit: '式', price: '30000', rate: 10, memo: '（見本）現場A' },
+      { name: '（見本）材料費', qty: '5', unit: '個', price: '1200', rate: 10, memo: '（見本）現場B' },
+      { name: '（見本）交通費', qty: '1', unit: '式', price: '2000', rate: 10, memo: '（見本）現場A' },
+    ];
+    var tx = TAX.compute({ lines: ln, taxMode: 'exclusive', rounding: 'floor' });
+    var ded = !!(t.theme && t.theme.dedHead);
+    return fitInFrame(PAPER.build(Object.assign({}, ded ? { deductLines: DED_MIHON, deduct: DED_MIHON_KEI } : {}, {
+      inv: { no: '（見本）', issue_ymd: '2026-12-01', kind: 'invoice', lines: ln,
+        totals: { grandTotal: tx.grandTotal }, data: ded ? { deductions: DED_MIHON } : {}, template_id: t.id || '' },
+      tax: tx, partner: { name: '（取引先）', honor: '御中' },
+      org: Object.assign({}, S.org || {}, { bank: settings().bank || '（見本）銀行 ◯◯支店 普通 1234567' }),
+      template: t, templateId: t.id || '', theme: t.theme,
+      cols: COLS.normalizeSpec(t.cols),
+    })).html);
+  }
+  function renderTplKumi(host, current, onPick) {
+    if (!tkKumi || tkMoto !== current) { tkKumi = TPL.kumiOf(current); tkMoto = current; }
+    var c = tkKumi;
+    var segB = function (on, attr, txt) {
+      return '<button class="seg-b' + (on ? ' on' : '') + '" type="button" ' + attr
+        + ' aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(txt) + '</button>';
+    };
+    var sw = function (key, nm) {
+      return '<div class="tk-sw"><span class="tk-sw-k">' + esc(nm) + '</span>'
+        + '<div class="seg tk-seg">' + segB(c[key], 'data-tk-sw="' + key + '" data-v="1"', 'あり')
+        + segB(!c[key], 'data-tk-sw="' + key + '" data-v="0"', 'なし') + '</div></div>';
+    };
+    var id = TPL.kumiId(c);
+    host.innerHTML = '<div class="tk-k">型</div>'
+      + '<div class="seg tk-kata">' + TPL.kataList().map(function (k) {
+        return segB(k.k === c.kata, 'data-tk-kata="' + k.k + '"', k.label);
+      }).join('') + '</div>'
+      + sw('no', 'No.') + sw('memo', '備考') + sw('koujo', '控除')
+      + '<div class="tpl-shot tk-shot"><iframe title="選んだ組の見本" tabindex="-1" style="width:100%;height:100%"></iframe></div>'
+      + (id ? '' : '<p class="hint tk-mada">この組は まだ 選べません（見本だけ）</p>');
+    host.querySelector('.tk-shot iframe').srcdoc = kumiMihonHtml(TPL.kumiTemplate(c));
+    var ato = function () {
+      var nid = TPL.kumiId(tkKumi);
+      if (nid && nid !== current) { tkMoto = nid; onPick(nid); return; }
+      /* ★今の 様式の 組を もう1度 押した＝前の 札と 同じく「今 これを 選んだ」を 覚える★（tpl-kiku-ui G4b） */
+      if (nid) onPick(nid);
+      renderTplKumi(host, current, onPick);
+    };
+    Array.prototype.forEach.call(host.querySelectorAll('[data-tk-kata]'), function (b) {
+      b.onclick = function () { tkKumi.kata = b.getAttribute('data-tk-kata'); ato(); };
+    });
+    Array.prototype.forEach.call(host.querySelectorAll('[data-tk-sw]'), function (b) {
+      b.onclick = function () { tkKumi[b.getAttribute('data-tk-sw')] = b.getAttribute('data-v') === '1'; ato(); };
+    });
+  }
+
   function renderTplSeg(hostId, noteId, current, onPick, disabled) {
     var host = $(hostId); if (!host) return;
-    /* ★設定の様式は 絵で選ぶ★（押せない時＝発行済みは 今まで通り 字の札のまま） */
+    /* ★設定の様式は 型＋切り替えで 選ぶ★（押せない時＝発行済みは 今まで通り 字の札のまま） */
     if (hostId === 's-tpl' && !disabled) {
-      host.className = 'tpl-list';
-      renderTplPicks(host, current, onPick);
+      host.className = 'tpl-kumi';
+      renderTplKumi(host, current, onPick);
       if (noteId) setText(noteId, '');            /* 説明は 札の中に 書いてある＝2回 言わない */
       /* ★今の紙を 1行で★（2026-09-10＝6枚の 絵は 畳んだ 中） */
       setText('s-tpl-now', TPL.getOrDefault(current).label);
@@ -4948,11 +5037,21 @@
          今の1通の 紙の列は colsOf が その場で 決める（相手 → 会社 → 様式）。 */
     var pid = $('s-partner') && $('s-partner').value;
     var pOwn = pid ? SCOPE.partnerPaper(partnerById(pid)) : {};
-    if (pOwn.cols && pOwn.cols.items && pOwn.cols.items.length) return pOwn.cols;
+    if (pOwn.cols && pOwn.cols.items && pOwn.cols.items.length) return koumokuKoko(pOwn.cols);
     var s = settings();
     if (!S.org) S.org = {};
     if (!S.org.invoiceCols) S.org.invoiceCols = COLS.normalizeSpec(s.cols || TPL.getOrDefault(s.template).cols);
-    return S.org.invoiceCols;
+    return koumokuKoko(S.org.invoiceCols);
+  }
+  /** ★列を 直す 部品は 返した 物を その場で 書き換える★＝見出しを「項目」に 直すのも その物の 上で（KOUMOKU）。
+   *  倉庫へは 人が［保存］した 時だけ 入る（ここでは 書かない） */
+  function koumokuKoko(spec) {
+    var k = COLS.koumokuNi(spec);
+    if (k.items.join('\u0001') !== spec.items.join('\u0001')) {
+      spec.items = k.items; spec.widths = k.widths; spec.aligns = k.aligns;
+      if (spec.roles) spec.roles = k.roles;
+    }
+    return spec;
   }
 
   function renderColEditor() {
@@ -7541,6 +7640,8 @@
        ★S.cur は lookPaper が すでに その1通に している★ので そのまま 使える。 */
     /* ★戻る道は 1つ★＝「← 一覧へ戻る」。下のタブの「一覧」でも 戻れる。 */
     if ($('b-lv-back')) $('b-lv-back').onclick = function () { lookClose(); };
+    if ($('b-pay-back')) $('b-pay-back').onclick = function () { payClose(); };
+    if ($('pay-ov')) $('pay-ov').onclick = function (e) { if (e.target === this) payClose(); };
     /* ★暗い所を 押しても 閉じる★（代行請求 daikou-seikyu.html:3491 と 同じ）
        ＝中（紙）を 押した時は 閉じない（event.target === this の 形） */
     if ($('lv-ov')) {
@@ -7549,6 +7650,7 @@
     /* Esc でも 閉じる（パソコンで 見る人の為。押す物は 増やさない） */
     global.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && lookOpened()) lookClose();
+      else if (e.key === 'Escape' && payOpened()) payClose();
     });
 
 
@@ -7662,7 +7764,6 @@
     /* ★「はい／ちがう」の ボタンは 消した★（2026-09-09 司さん「前回と同じで作りますか？は いらない」）
        ＝聞かずに 引き継ぐ（renderGuess が その場で applyGuess を 呼ぶ）。 */
     bindSetPv();
-    if ($('b-preview')) $('b-preview').onclick = function () { doPreview(); };
     /* ★関所B＝入力の 画面の 欄は ぜんぶ ここ 1本で 拾う★（id を 並べない＝並べると 足した 欄が 漏れる・taiketsu 7回目 止3）
        ＝予約だけ（同期で 描かない）。recalc を 呼ばない 欄（支払期限・◯月分・件名・メモ・番号・請求日）も 拾う */
     if ($('scr-edit')) {
@@ -7686,12 +7787,15 @@
        ＝前の「PDFで保存」「PDFを開く（送る）」「印刷」の 3つは 同じ PDF を 開いていた（違いは 名前を 聞くか だけ）。
        ★名前は 聞かない★（司さん 09-05「印刷押すだけ これはいらんやろが」・見本も 聞かない）＝中身から 作った 勧める名前を そのまま 付ける。
        ★「送った」印は 共有が 済んだ 後★（押した 瞬間に 付けない＝やめた・作れなかった 時に 付いていた・taiketsu 11-06 止3） */
-    if ($('b-pdfopen')) $('b-pdfopen').onclick = function () {
+    var okuruOsu = function () {
       var te = okuttaWo(S.cur);   /* ★押した 時の 1通★ */
       var n = suggestName('pdf');
       if (!n) { box('edit-err', 'この' + DOC.docLabel((S.cur && S.cur.doc_type) || S.docType || 'invoice') + 'は 中身がまだ整っていないので 出せません。'); return; }
       doOkuru(n, te);
     };
+    if ($('b-pdfopen')) $('b-pdfopen').onclick = okuruOsu;
+    /* ★入力の［印刷 / 送る］★（12-21 SLIM-A）＝押した その場で 打った 値を しまう（maeWoShimau）→ 一覧の 確認と 同じ 道。確認の かぶせを 挟まない */
+    if ($('b-e-okuru')) $('b-e-okuru').onclick = function () { maeWoShimau(); okuruOsu(); };
     $('b-xlsx').onclick = function () { askName('xlsx', doExcel); };
     $('fn-ok').onclick = function () {
       if (!fnPending) return;
@@ -7846,9 +7950,6 @@
       show($('s-ptermn'), k === 'days' || k === 'nextDay');
     };
     /* ★様式の 6枚の 絵は 押した時だけ★（2026-09-10＝設定の 先頭 1,289px を 畳んだ） */
-    if ($('b-after-look')) $('b-after-look').onclick = function () {
-      if (S.cur && S.cur.id) lookPaper(S.cur.id);
-    };
     if ($('b-tpl-open')) $('b-tpl-open').onclick = function () {
       var box = $('s-tpl-box'); if (!box) return;
       var aku = (box.style.display === 'none');
@@ -7895,6 +7996,8 @@
       if (global.document && global.document.visibilityState === 'hidden') {
         try { jidoHozon(); } catch (e) { /* 落ちても 画面は そのまま */ }
       }
+      /* ★共有（LINE 等）から 戻った＝窓が また 見えた★＝1秒は 名前の 窓を 開かない（12-21 SLIM-A） */
+      if (global.document && global.document.visibilityState === 'visible') kyouyuModotta();
     });
     global.addEventListener('pagehide', function () {
       try { jidoHozon(); } catch (e) { /* 同上 */ }
@@ -8014,7 +8117,8 @@
        倉庫の無い試験からは 押せない＝「ボタンが在る」で 終わらせない為の 穴） */
     _bindForTest: function () { return bind(); },
     _paperBtnsForTest: function () { return PAPER_BTNS.slice(); },   // テスト用: 門を掛ける相手の一覧
-    _lookOpenedForTest: function () { return lookOpened(); },        // テスト用: かぶせが 出ているか
+    _lookOpenedForTest: function () { return lookOpened(); },
+    _payOpenedForTest: function () { return payOpened(); },        // テスト用: かぶせが 出ているか
     /* テスト用: 最後に PDF に した 紙（2026-09-10 ブラウザの印刷を やめたので
        「開いた窓の中身」では もう 見られない＝ここで 見る） */
     _lastPaperHtmlForTest: function () { return lastPaperHtml; },
