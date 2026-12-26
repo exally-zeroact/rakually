@@ -391,7 +391,10 @@
   function themeOf(inv) {
     var v = inv || {};
     var id = v.template_id || templateForPartner(v.partner_id);
-    return TPL.getOrDefault(id).theme;
+    var th = TPL.getOrDefault(id).theme;
+    /* ★もう 発行した紙は 出した時の 顔のまま★＝写しに kao の 印が 無い紙だけ 前の 描き方（kyuKao） */
+    if (v.status && v.status !== 'draft' && !(v.snapshot && v.snapshot.kao)) th = Object.assign({}, th, { kyuKao: true });
+    return th;
   }
   /** ★この相手の様式★（無ければ 会社の既定）＝様式を決める所は ここ1つ */
   function templateForPartner(pid) {
@@ -424,7 +427,10 @@
        ★設定を 1度も 保存して いない 会社だけ★ 前回を 当てる（今までの 当て方を 残す）。
        （設定の 保存は 何を 保存しても 様式を 書く＝保存した 会社は「様式を 選んだ」と 同じに 扱う） */
     var kaishaEranda = !!(org0.invoiceTemplate && TPL.get(org0.invoiceTemplate));
-    if (kaishaEranda && !erandaAt) return null;
+    /* ★会社の 様式が k- の 時は 前回を 当てない★（TPL24-B）＝k- を 選んだ 後に この 画面で 出す 紙は、会社の 様式か
+       相手の 様式（templateForPartner が 先に 見る）だけ。違う 前回が 残るのは ★k- を 知らない 開きっぱなしの 古い 画面が 出した 紙★だけで、
+       当てると その 相手の 次の 1通から ずっと 隠した 単価が 出て 備考が 落ちる。 */
+    if (kaishaEranda && (!erandaAt || /^k-/.test(org0.invoiceTemplate))) return null;
     /* ★「前回」に 数えるのは ★発行した 請求書★ だけ★（2026-10-24 taiketsu 止A）
        ＝下書きは 保存した 日時で 比べていたので、取引先だけ genba に して 下書きを 保存 →
          その取引先を 会社の既定に 戻す と、★残った 下書きが「前回」として 勝ち★
@@ -1630,6 +1636,7 @@
       });
       nyukinWoIreru(r[1], nyukinBan);        // ★null のまま持つ＝「未確認」と「0件」を作り分ける
       S.quotes = (kind === 'quote') ? S.invoices : (r[2] || []);
+      furuiStd1(S.invoices); furuiStd1(S.quotes);
       S.listReadOk = true; S.listAto = false; S.listKind = kind;   /* ★読めた 種類も 持つ★（種類が 違う 一覧では 繰越を 数えられない） */
       /* ★請求/集計の 棚★（taiketsu 10-24 止1）＝請求書を 読めたら それを 持つ・見積なら 請求書を 別に 読む */
       if (kind === 'invoice') { S.billInv = S.invoices; S.billOk = true; _billNo++; } else loadBillInv();
@@ -1884,6 +1891,27 @@
     return v ? function () { okutta(v); } : function () {};   /* ★空なら 何もしない★（後の S.cur に 付けない・taiketsu 3回目 任1） */
   }
 
+  /* ═══ 開きっぱなしの 古い 画面（k- を 知らず std1 と 読む）への 備え（TPL24-B）═══
+     ① 会社の 様式＝古い 画面で 設定を「保存」すると 名だけ std1 に 書き換わる（選んだ 時刻は そのまま 送り返す）
+        ⇒ k- を しまう 時に 名と 時刻を 控え（invoiceTemplateK）、★時刻が 同じ std1 だけ★ 控えの 名へ 戻す。
+        人が 本当に std1 を 選べば 時刻が 新しい＝戻さない。 */
+  function orgYomu(d) {
+    var k = d && d.invoiceTemplateK;
+    if (!k || d.invoiceTemplate !== 'std1' || !k.at || k.at !== d.invoiceTemplateAt || !/^k-/.test(String(k.id || '')) || !TPL.get(k.id)) return d;
+    return Object.assign({}, d, { invoiceTemplate: k.id });
+  }
+  /* ② 会社が k- を 選んだ 後に 古い 画面が しまった 新しい 1通（下書き・名 std1・相手の 様式は 無い）＝会社の 様式で 見せる。
+        入力で 開けば tplSync が 同じ 様式に 揃える＝一覧の「確認」「印刷 / 送る」も それと 同じに する。
+        取引先が 読めて いない 間は 触らない（相手の 様式が 在るか 分からない）。 */
+  function furuiStd1(gyou) {
+    var o = S.org || {}, at = Date.parse(o.invoiceTemplateAt || '');
+    if (!Array.isArray(gyou) || !S.partnersReadOk || !/^k-/.test(String(o.invoiceTemplate || '')) || !TPL.get(o.invoiceTemplate) || !(at > 0)) return;
+    gyou.forEach(function (v) {
+      if (!v || v.status !== 'draft' || v.template_id !== 'std1' || !(Date.parse(v.updated_at || '') > at)) return;
+      if (SCOPE && SCOPE.partnerPaper(partnerById(v.partner_id)).template) return;
+      v.template_id = o.invoiceTemplate;
+    });
+  }
   function lookPaper(id) {
     var v = null;
     for (var i = 0; i < S.invoices.length; i++) if (S.invoices[i].id === id) v = S.invoices[i];
@@ -4798,7 +4826,7 @@
     var okuriBan = ++S.okuriBan;
     try {
       okuriKaishi(okuttaCur);
-      S.hozonChu = S.store.invoices.saveDraft(okuru);
+      S.hozonChu = S.store.invoices.saveDraft(okuru, colsOf(okuru));
       S.hozonChu.then(function (r) {
         okuriOwari(okuttaCur);
         if (r && r.ok) {
@@ -5016,7 +5044,7 @@
     var okuttaGyo = gyoNoUtsushi(v);  /* ★送った 時の 14列の 写し★（v は 画面の 1通 そのもの＝返事の 後に 写すと 待つ 間に 打った 字が 入った） */
     var okuriBan = ++S.okuriBan;
     okuriKaishi(okuttaCur);
-    var pr = Promise.resolve().then(function () { return S.store.invoices.saveDraft(v); });
+    var pr = Promise.resolve().then(function () { return S.store.invoices.saveDraft(v, colsOf(v)); });
     S.hozonChu = pr;
     return pr.then(function (r) {
       okuriOwari(okuttaCur);
@@ -5165,6 +5193,7 @@
     var car = currentCarry();
     if (gen && gen.on) snap.gensen = GENSEN.snapshotOf(gen);
     if (car) snap.carry = CARRY.snapshotOf(car);
+    snap.kao = 2;   /* 紙の 描き方の 印（themeOf が 読む） */
     var row = Object.assign({}, v, {
       lines: cleanLines(v.lines),
       totals: totalsOf(t),
@@ -5334,21 +5363,26 @@
 
   /* ═══ 型3つ＋［No.］［備考］［控除］（TPL-KIRIKAE・2026-12-21 司さん）═══
      ★見本は 決まった 数字で 描く★（下書きに 依らない＝アカウントで 違って 見えない）。
-     ★6つに 当たる 組は 押すと 今まで通り その様式を 選ぶ★／当たらない 組は 見本だけ
-     （保存の 形は 司さんの OK の 後に 設計で 決める＝客のデータ）。 */
+     ★24組とも 押すと その様式を 選ぶ★（TPL24-B・倉庫へは［保存］で 入る）。 */
   var tkKumi = null, tkMoto = null;     /* 今 見せている 組／その組を 起こした 様式 id */
-  function kumiMihonHtml(t) {
+  /* ★見本の 中身は ここ1か所★＝［テンプレ］の 絵と 下の 大きい 紙が 同じ 明細・同じ 控除に なる。
+     控除は 様式の theme.dedHead が 在る 時だけ（印の 位置決めは theme を 渡さない＝控除なし）。 */
+  function mihonNaka(theme, ymd, id) {
     var ln = [
       { name: '（見本）作業費', qty: '1', unit: '式', price: '30000', rate: 10, memo: '（見本）現場A' },
       { name: '（見本）材料費', qty: '5', unit: '個', price: '1200', rate: 10, memo: '（見本）現場B' },
       { name: '（見本）交通費', qty: '1', unit: '式', price: '2000', rate: 10, memo: '（見本）現場A' },
     ];
     var tx = TAX.compute({ lines: ln, taxMode: 'exclusive', rounding: 'floor' });
-    var ded = !!(t.theme && t.theme.dedHead);
-    return fitInFrame(PAPER.build(Object.assign({}, ded ? { deductLines: DED_MIHON, deduct: DED_MIHON_KEI } : {}, {
-      inv: { no: '（見本）', issue_ymd: '2026-12-01', kind: 'invoice', lines: ln,
-        totals: { grandTotal: tx.grandTotal }, data: ded ? { deductions: DED_MIHON } : {}, template_id: t.id || '' },
+    var ded = !!(theme && theme.dedHead);
+    return Object.assign({}, ded ? { deductLines: DED_MIHON, deduct: DED_MIHON_KEI } : {}, {
+      inv: { no: '（見本）', issue_ymd: ymd, kind: 'invoice', lines: ln,
+        totals: { grandTotal: tx.grandTotal }, data: ded ? { deductions: DED_MIHON } : {}, template_id: id || '' },
       tax: tx, partner: { name: '（取引先）', honor: '御中' },
+    });
+  }
+  function kumiMihonHtml(t) {
+    return fitInFrame(PAPER.build(Object.assign(mihonNaka(t.theme, '2026-12-01', t.id), {
       org: Object.assign({}, S.org || {}, { bank: settings().bank || '（見本）銀行 ◯◯支店 普通 1234567' }),
       template: t, templateId: t.id || '', theme: t.theme,
       cols: COLS.normalizeSpec(t.cols),
@@ -5366,20 +5400,38 @@
         + '<div class="seg tk-seg">' + segB(c[key], 'data-tk-sw="' + key + '" data-v="1"', 'あり')
         + segB(!c[key], 'data-tk-sw="' + key + '" data-v="0"', 'なし') + '</div></div>';
     };
-    var id = TPL.kumiId(c);
-    host.innerHTML = '<div class="tk-k">型</div>'
-      + '<div class="seg tk-kata">' + TPL.kataList().map(function (k) {
+    /* ★ボタンは 小さく まとめ、紙の 見本の 全体を 同時に 見せる★（司さん 2026-12-26・TPL-MIRU）
+       ★前の 見本は 新しい 紙が 描けてから 外す★＝押した 時に 白く 抜けない・枠が 縮まず 画面が 飛ばない。
+       新しい iframe を 先頭に 入れる＝.tk-shot iframe は いつも 今の 組。前の 物は 後ろ（上に 重なる）。 */
+    var bt = host.querySelector('.tk-bt'), shot = host.querySelector('.tk-shot');
+    if (!bt || !shot) {
+      host.innerHTML = '<div class="tk-bt"></div><div class="tpl-shot tk-shot"></div>';
+      bt = host.querySelector('.tk-bt'); shot = host.querySelector('.tk-shot');
+    }
+    var fo = document.activeElement, foSel = '';
+    if (fo && bt.contains(fo)) {
+      foSel = fo.hasAttribute('data-tk-kata') ? '[data-tk-kata="' + fo.getAttribute('data-tk-kata') + '"]'
+        : '[data-tk-sw="' + fo.getAttribute('data-tk-sw') + '"][data-v="' + fo.getAttribute('data-v') + '"]';
+    }
+    bt.innerHTML = '<div class="seg tk-kata">' + TPL.kataList().map(function (k) {
         return segB(k.k === c.kata, 'data-tk-kata="' + k.k + '"', k.label);
       }).join('') + '</div>'
-      + sw('no', 'No.') + sw('memo', '備考') + sw('koujo', '控除')
-      + '<div class="tpl-shot tk-shot"><iframe title="選んだ組の見本" tabindex="-1" style="width:100%;height:100%"></iframe></div>'
-      + (id ? '' : '<p class="hint tk-mada">この組は まだ 選べません（見本だけ）</p>');
-    host.querySelector('.tk-shot iframe').srcdoc = kumiMihonHtml(TPL.kumiTemplate(c));
+      + '<div class="tk-sws">' + sw('no', 'No.') + sw('memo', '備考') + sw('koujo', '控除') + '</div>';
+    if (foSel) { var fb = bt.querySelector(foSel); if (fb) { try { fb.focus({ preventScroll: true }); } catch (e) { /* 端末差 */ } } }
+    var html = kumiMihonHtml(TPL.kumiTemplate(c)), mae = shot.querySelector('iframe');
+    if (!mae || mae.srcdoc !== html) {
+      var f = document.createElement('iframe');
+      f.setAttribute('title', '選んだ組の見本'); f.setAttribute('tabindex', '-1');
+      f.style.width = '100%'; f.style.height = '100%';
+      f.onload = function () { while (f.nextSibling) shot.removeChild(f.nextSibling); };
+      f.srcdoc = html;
+      shot.insertBefore(f, shot.firstChild);
+    }
     var ato = function () {
       var nid = TPL.kumiId(tkKumi);
-      if (nid && nid !== current) { tkMoto = nid; onPick(nid); return; }
+      if (nid !== current) { tkMoto = nid; onPick(nid); return; }
       /* ★今の 様式の 組を もう1度 押した＝前の 札と 同じく「今 これを 選んだ」を 覚える★（tpl-kiku-ui G4b） */
-      if (nid) onPick(nid);
+      onPick(nid);
       renderTplKumi(host, current, onPick);
     };
     Array.prototype.forEach.call(host.querySelectorAll('[data-tk-kata]'), function (b) {
@@ -5686,12 +5738,8 @@
     var ex = extra || {};
     var pi = paperInput();
     if (naiyouAru(pi)) return fitInFrame(PAPER.build(Object.assign({}, pi, { org: org }, ex)).html);
-    var ln = [{ name: '（見本）', qty: '1', unit: '式', price: '30000', rate: 10 }];
-    var t = TAX.compute({ lines: ln, taxMode: 'exclusive', rounding: 'floor' });
-    return fitInFrame(PAPER.build(Object.assign({
-      inv: { no: '（見本）', issue_ymd: todayYmd(), kind: 'invoice', lines: ln,
-        totals: { grandTotal: t.grandTotal }, data: {} },
-      tax: t, partner: { name: '（取引先）', honor: '御中' }, org: org,
+    return fitInFrame(PAPER.build(Object.assign(mihonNaka(ex.theme, todayYmd(), ex.templateId), {
+      org: org,
       template: TPL.getOrDefault(settings().template),
       cols: COLS.normalizeSpec(editCols()),
     }, ex)).html);
@@ -6049,7 +6097,7 @@
     box('seal-err', '');
     return S.store.org.save(patch).then(function (r) {
       if (!r.ok) { box('seal-err', '保存できませんでした（' + r.reason + '）'); return; }
-      S.org = r.data;
+      S.org = orgYomu(r.data);
       sealPending = null;
       fillSeal();
       box('seal-ok', '保存しました。次に発行する紙から この印で刷ります。');
@@ -6062,7 +6110,7 @@
     sealGuess = null;
     return S.store.org.save({ sealDataUrl: '' }).then(function (r) {
       if (!r.ok) { box('seal-err', '消せませんでした（' + r.reason + '）'); return; }
-      S.org = r.data;
+      S.org = orgYomu(r.data);
       fillSeal();
       box('seal-ok', '角印を消しました。');
     });
@@ -6117,7 +6165,8 @@
     var mae = null;
     try { mae = global.localStorage.getItem(SET_PV_KEY); } catch (e) { mae = null; }
     /* ★狭い画面の 既定は 畳む★（前に 自分で 押していれば その通りにする） */
-    var semai = (global.innerWidth || 0) <= 600;
+    /* 背の低い画面（スマホの横向き）も 畳む＝開いたまま 貼り付くと 下の設定に 触れない */
+    var semai = Math.min(global.innerWidth || 0, global.innerHeight || 0) <= 600;
     setPvHiraku(mae === null ? !semai : mae === '1');
     t.onclick = function () {
       var c = $('set-pv-card');
@@ -6513,11 +6562,13 @@
       S.org.invoiceTemplate = pick;
       S.org.invoiceCols = COLS.normalizeSpec(TPL.getOrDefault(pick).cols);
       S.org.invoiceTemplateAt = new Date().toISOString();   /* ★選んだ時＝これより 前の紙の 様式は 当てない★ */
-      colsUndo = chigau ? { tpl: mae.template, cols: maeCols } : null;
+      /* ★手直しの 在る 列から 離れた 時だけ 控えを 替える★（TPL24-B）＝釦を 1つ 押すたびに 組が 変わるので、
+         手直しの 無い 押しで 控えを 空にすると 2つ目の 釦で「前の列に戻す」が 消えて 直した 列へ 帰れない */
+      if (chigau) colsUndo = { tpl: mae.template, cols: maeCols };
       drawSetTpl(pick);
       renderColEditor();
       dedRowsShow();
-      box('col-ok', chigau
+      box('col-ok', colsUndo
         ? '「' + TPL.getOrDefault(pick).label + '」の 列に 変えました。'
           + '前に 自分で 決めていた 列は 下の「前の列に戻す」で そのまま 返せます。'
         : '「' + TPL.getOrDefault(pick).label + '」の 列に 変えました。');
@@ -6915,7 +6966,7 @@
       invoiceCols: S.org.invoiceCols, invoicePaperRows: S.org.invoicePaperRows, paperAskOk: S.org.paperAskOk,
     }).then(function (r) {
       if (!r || !r.ok) box('set-err', '保存できませんでした（' + ((r && r.reason) || '') + '）');
-      else if (r.data) S.org = r.data;
+      else if (r.data) S.org = orgYomu(r.data);
     });
   }
 
@@ -7809,6 +7860,7 @@
       invoiceTemplateAt: (S.org && S.org.invoiceTemplateAt) || null,
       invoiceCols: COLS.normalizeSpec((S.org && S.org.invoiceCols) || TPL.getOrDefault(settings().template).cols),
     };
+    if (/^k-/.test(yoshiki.invoiceTemplate)) yoshiki.invoiceTemplateK = { id: yoshiki.invoiceTemplate, at: yoshiki.invoiceTemplateAt };   /* 控え＝orgYomu */
     var errs = DOC.validateNumbering({ format: ima.no.format, resetYearly: ima.no.resetYearly, partnerCode: 'A001' });
     var cerrs = COLS.validate(yoshiki.invoiceCols.items);
     if (cerrs.length) errs = errs.concat(cerrs);
@@ -7833,7 +7885,7 @@
     }).catch(function (e) { return { ok: false, reason: (e && e.message) || '' }; }).then(function (r) {
       global.clearTimeout(tokei); setChu = null; setFusagu(false);
       if (!r || !r.ok) { box('set-err', (r && r.ji) || '保存できませんでした（' + ptWhy(r && r.reason) + '）'); return; }
-      S.org = r.data; S.orgGyou = 'aru'; setMachi = {};
+      S.org = orgYomu(r.data); S.orgGyou = 'aru'; setMachi = {};
       drawSetKumi();
       dedRowsShow();
       /* ★触って いない 設定が 替わったら 名を 言う★（請求額が 変わる 物が 黙って 替わらない） */
@@ -8420,10 +8472,19 @@
       box.style.display = aku ? '' : 'none';
       $('b-tpl-open').setAttribute('aria-expanded', aku ? 'true' : 'false');
       $('b-tpl-open').textContent = aku ? '閉じる' : '変える';
+      var pvc = $('set-pv-card'); if (pvc) pvc.classList.toggle('hanasu', aku);
+      $('s-tpl-card').classList.toggle('aki', aku);   /* 開いている 間は 見出しと［閉じる］を 1行に */
       /* ★開いた 絵が 画面の外だと 気づけない★（2026-08-26 司さんの 指摘と 同じ型）
          ＝押した その場に 見本を 持ってくる。 */
       if (aku) {
-        try { $('s-tpl-card').scrollIntoView({ block: 'start' }); } catch (e) { /* 端末によっては 動かない */ }
+        try { (global.innerHeight <= 600 ? box : $('s-tpl-card')).scrollIntoView({ block: 'start' }); } catch (e) { /* 端末によっては 動かない */ }
+      } else if (pvc) {
+        /* 閉じると 下見の札が また 貼り付く＝その 下に 隠れたら 出す */
+        var tc = $('s-tpl-card'), shita = pvc.getBoundingClientRect().bottom;
+        if (tc.getBoundingClientRect().top < shita) {
+          try { tc.style.scrollMarginTop = Math.ceil(shita + 10) + 'px'; tc.scrollIntoView({ block: 'start' }); } catch (e) { /* 端末差 */ }
+          tc.style.scrollMarginTop = '';
+        }
       }
     };
     if ($('b-bank-add')) $('b-bank-add').onclick = function () {
@@ -8525,9 +8586,10 @@
       }
       S.orgReadOk = r[0].ok;
       S.orgGyou = !r[0].ok ? 'fumei' : (r[0].v ? 'aru' : 'nai');      // 会社の 行＝在った／無い（新しい 会社）／分からない（設定の 保存が 見る）
-      S.org = r[0].ok ? (r[0].v || {}) : null;      // ★読めなかったら null。{} にしない
+      S.org = r[0].ok ? orgYomu(r[0].v || {}) : null;      // ★読めなかったら null。{} にしない
       S.partners = r[1].ok ? (r[1].v || []) : [];
       S.partnersReadOk = r[1].ok;
+      furuiStd1(S.invoices); furuiStd1(S.quotes);      // 一覧の 方が 先に 読めて いた 時
       if (bad.length) {
         console.error('★自社・取引先を 取って来られませんでした★', bad[0].e);   /* ★生の 文は 画面に 出さず ここに 残す★ */
       }
