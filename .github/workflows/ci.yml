@@ -1113,6 +1113,8 @@ jobs:
       # ★確定した 明細を 古い 画面の 下書きが 倒さない（HAZURE-1・2026-12-25）★＝本体を 1か所ずつ 壊すと 赤に なる 事も 見る
       - name: ★確定した 明細を 古い 画面が 倒さない／取り消しは 必ず 届く★
         run: node kyuyo/tests/kakutei-hazure.test.mjs
+      - name: ★賞与の「確定済み／未確定」は 倉庫の 行から 出す（読めない 時に「未確定」と 言わない・本物の app.js と 偽の 倉庫・壊しで 赤）
+        run: node kyuyo/tests/bonus-mieru.test.mjs && node kyuyo/tests/bonus-mieru.test.mjs --waza
       - name: ★明細を 書く 関数の 流す 道具の 門番★
         run: node tests/nagasu-meisai-kaku.test.mjs
       # ★『今 足した 人』の 札を 選ぶ 決め（2026-09-28）
