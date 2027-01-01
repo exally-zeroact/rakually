@@ -406,6 +406,15 @@ T('年調 平易ウィザード: 全申告項目に data-nf があり既存ハ�
   ok(!/data-nfbool="haiRojin"/.test(html) && !/data-nf="haiShotoku"/.test(html), '配偶者いいえ→配偶者の所得/70歳行は隠れる');
   const htmlHai = A.nenchoWizardHTML('E1', { haiEnabled: true });
   ok(/data-nfbool="haiRojin"/.test(htmlHai) && /data-nf="haiShotoku"/.test(htmlHai), '配偶者はい→配偶者の所得/70歳行が出る');
+  // 配偶者の所得は 画面の対象月の年で聞く（2026-12-25）
+  const moto = A.state.month;
+  try {
+    A.state.month = '2026-12'; const h26 = A.nenchoWizardHTML('E1', { haiEnabled: true });
+    ok(/配偶者の2026年（1〜12月）の合計所得の見込み/.test(h26) && /年収−74万円/.test(h26), '2026年の聞き方');
+    A.state.month = '2025-12'; const h25 = A.nenchoWizardHTML('E1', { haiEnabled: true });
+    ok(/配偶者の2025年（1〜12月）の合計所得の見込み/.test(h25) && !/年収−/.test(h25), '2025年は年だけ・数は出さない');
+    ok(!/去年の合計所得|55万円/.test(h26 + h25), '古い字が残っている');
+  } finally { A.state.month = moto; }
 });
 
 T('年調 平易ウィザード入力→ n.* に反映され控除に効く(実app compute)', function () {
